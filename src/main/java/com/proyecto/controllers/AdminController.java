@@ -1,14 +1,15 @@
 package com.proyecto.controllers;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 
 import com.proyecto.dao.accountsDAO;
 import com.proyecto.dao.clientsDAO;
+import com.proyecto.dao.movementsDAO;
 import com.proyecto.models.Account;
 import com.proyecto.models.Admin;
 import com.proyecto.models.Client;
-import com.proyecto.dao.movementsDAO;
 import com.proyecto.models.Movement;
 
 import javafx.collections.FXCollections;
@@ -19,13 +20,11 @@ import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
-import javafx.scene.control.TextField;
-import javafx.stage.Stage;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
-
-
+import javafx.stage.Stage;
 
 public class AdminController {
 
@@ -41,17 +40,26 @@ public class AdminController {
     @FXML private TableColumn<Movement, String> amountColumn;
 
     private Admin admin;
+    private boolean initialized = false;
 
     public void setAdmin(Admin admin) {
         this.admin = admin;
-        if (admin != null && welcomeLabel != null) {
-            welcomeLabel.setText("ADMIN: " + admin.getName().toUpperCase());
+        if (welcomeLabel != null) {
+            String adminName = (admin != null && admin.getName() != null)
+                    ? admin.getName().toUpperCase()
+                    : "ADMINISTRADOR";
+            welcomeLabel.setText("ADMIN: " + adminName);
         }
         refreshClients();
     }
 
     @FXML
     private void initialize() {
+        if (initialized) {
+            return;
+        }
+        initialized = true;
+
         clientsListView.setCellFactory(list -> new ListCell<>() {
             @Override
             protected void updateItem(Client client, boolean empty) {
@@ -59,31 +67,29 @@ public class AdminController {
                 if (empty || client == null) {
                     setText(null);
                 } else {
-                    //ajustamos los clientes 
                     setText(client.getName());
                 }
             }
         });
         clientsListView.setPlaceholder(new Label("Sin clientes registrados"));
+
         dateColumn.setCellValueFactory(new PropertyValueFactory<>("date"));
         typeColumn.setCellValueFactory(new PropertyValueFactory<>("type"));
         detailColumn.setCellValueFactory(new PropertyValueFactory<>("detail"));
         amountColumn.setCellValueFactory(new PropertyValueFactory<>("amountText"));
         movementsTable.setPlaceholder(new Label("Selecciona un cliente"));
 
-        // Cada vez que el admin selecciona un cliente, se carga su historial
         clientsListView.getSelectionModel().selectedItemProperty()
-    .addListener((obs, oldClient, newClient) -> loadHistory(newClient));
+                .addListener((obs, oldClient, newClient) -> loadHistory(newClient));
     }
 
     private void refreshClients() {
-        // Reemplaza el get por el qget del dao 
         List<Client> clients = new clientsDAO().getAllClients();
-        clientsListView.setItems(FXCollections.observableArrayList(clients));
+        clientsListView.setItems(FXCollections.observableArrayList(
+                clients != null ? clients : Collections.emptyList()));
     }
 
     @FXML
-    //checa el balance de una cuenta ya existente  y si no existe nos dara un mensaje donde no hay una cuenta con este nuemro 
     private void handleCheckBalance() {
         String accNumber = accountNumberField.getText().trim();
         if (accNumber.isEmpty()) {
@@ -101,20 +107,19 @@ public class AdminController {
     }
 
     @FXML
-    //elemina el cliente al momento de querer eliminarlo  
     private void handleDeleteClient() {
         Client selected = clientsListView.getSelectionModel().getSelectedItem();
         if (selected == null) {
             showMessage("Selecciona un cliente de la lista", true);
             return;
-        }   
-    
+        }
+
         Account account = new accountsDAO().getAccountByClientId(selected.getId());
         if (account != null && account.getBalance() != 0) {
             showMessage("Solo se puede eliminar una cuenta con saldo en 0", true);
             return;
-        }   
-    
+        }
+
         boolean deleted = new clientsDAO().deleteClient(selected.getId());
         if (deleted) {
             refreshClients();
@@ -126,7 +131,6 @@ public class AdminController {
     }
 
     @FXML
-    
     private void handleLogout() {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/pages/Login.fxml"));
@@ -134,37 +138,46 @@ public class AdminController {
 
             Stage stage = (Stage) welcomeLabel.getScene().getWindow();
             Scene scene = new Scene(root, 550, 1000);
-            scene.getStylesheets().add(getClass().getResource("/CSS/styles.css").toExternalForm());
+            var cssUrl = getClass().getResource("/CSS/styles.css");
+            if (cssUrl != null) {
+                scene.getStylesheets().add(cssUrl.toExternalForm());
+            }
             stage.setScene(scene);
         } catch (IOException e) {
             e.printStackTrace();
+            showMessage("No se pudo regresar a la pantalla de inicio de sesión", true);
         }
     }
 
     private void showMessage(String text, boolean isError) {
+        if (messageLabel == null) {
+            return;
+        }
         messageLabel.getStyleClass().removeAll("error-label", "success-label");
         messageLabel.getStyleClass().add(isError ? "error-label" : "success-label");
         messageLabel.setText(text);
     }
+
     private void loadHistory(Client client) {
-    movementsTable.getItems().clear();
+        movementsTable.getItems().clear();
 
-    if (client == null) {
-        historyLabel.setText("Historial");
-        return;
+        if (client == null) {
+            historyLabel.setText("Historial");
+            return;
+        }
+
+        Account account = new accountsDAO().getAccountByClientId(client.getId());
+
+        if (account == null) {
+            historyLabel.setText("Historial de " + client.getName() + " (sin cuenta)");
+            return;
+        }
+
+        historyLabel.setText(String.format("Historial de %s (saldo: $%.2f)",
+                client.getName(), account.getBalance()));
+
+        List<Movement> movements = new movementsDAO().getMovementsByAccount(account.getId());
+        movementsTable.setItems(FXCollections.observableArrayList(
+                movements != null ? movements : Collections.emptyList()));
     }
-
-    Account account = new accountsDAO().getAccountByClientId(client.getId());
-
-    if (account == null) {
-        historyLabel.setText("Historial de " + client.getName() + " (sin cuenta)");
-        return;
-    }
-
-    historyLabel.setText(String.format("Historial de %s (saldo: $%.2f)",
-            client.getName(), account.getBalance()));
-
-    movementsTable.setItems(FXCollections.observableArrayList(
-            new movementsDAO().getMovementsByAccount(account.getId())));
-}
 }
